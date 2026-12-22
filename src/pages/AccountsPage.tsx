@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { listAccounts, updateAccount, deleteAccount, getSettings, switchAccount, copyAccountPassword, openTrackerProfile, openShopWindow } from '../lib/tauri'
+import { shopWindowTitle } from '../lib/account-utils'
 import { RANK_ICON_MAP } from '../types/account'
 import type { Account, UpdateAccount, ValorantRank } from '../types/account'
 import { EditAccountModal } from '../components/EditAccountModal'
@@ -268,11 +269,8 @@ export function AccountsPage({ refreshToken, valorantRunning = false, hasApiKey 
   }
 
   async function handleOpenShop(account: Account) {
-    const title = account.tagline
-      ? `${account.riot_id}#${account.tagline}`
-      : (account.riot_id ?? 'Shop')
     try {
-      await openShopWindow(account.id, title)
+      await openShopWindow(account.id, shopWindowTitle(account))
     } catch {
       toast('error', 'Failed to open shop window')
     }

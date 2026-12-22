@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   getAccountCookies,
@@ -22,6 +22,7 @@ import type {
   TitleItem,
 } from '../lib/tauri'
 import { useCountdown } from '../hooks/useCountdown'
+import { useShopAccount } from '../hooks/useShopAccount'
 import { tierHex } from '../lib/shop-utils'
 import type { ItemInfo } from '../lib/shop-utils'
 import { MOCK_STOREFRONT, MOCK_SKIN_MAP, MOCK_ITEM_MAP } from '../lib/shop-mock-data'
@@ -38,13 +39,16 @@ interface ShopWindowProps {
   accountId: number
 }
 
-export function ShopWindow({ accountId }: ShopWindowProps) {
+export function ShopWindow({ accountId: initialAccountId }: ShopWindowProps) {
   const [storefront, setStorefront] = useState<Storefront | null>(null)
   const [skinMap, setSkinMap] = useState<Record<string, SkinWeapon | null>>({})
   const [itemMap, setItemMap] = useState<Record<string, ItemInfo | null>>({})
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { accountId, showAdjacent } = useShopAccount(initialAccountId, setError)
+  // Identifies the latest fetch, so that results of a previous account are dropped
+  const fetchIdRef = useRef(0)
 
   const dailyRemaining = useCountdown(storefront?.daily_remaining_secs ?? null)
   const accessoriesRemaining = useCountdown(storefront?.accessories_remaining_secs ?? null)
@@ -59,7 +63,11 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
   }, [])
 
   const fetchShop = useCallback((force = false) => {
+    const fetchId = ++fetchIdRef.current
+    const isStale = () => fetchId !== fetchIdRef.current
+
     isDemoMode().then((isDemo) => {
+      if (isStale()) return
       if (isDemo) {
         setStorefront(MOCK_STOREFRONT)
         setSkinMap(MOCK_SKIN_MAP)
@@ -67,17 +75,15 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
         return
       }
 
-      if (force) {
-        setRefreshing(true)
-      } else {
-        setLoading(true)
-        setStorefront(null)
-      }
+      setRefreshing(force)
+      setLoading(!force)
+      if (!force) setStorefront(null)
       setError(null)
 
       getAccountCookies(accountId)
         .then(async (cookies) => {
           const sf = await getShop(accountId, cookies, force)
+          if (isStale()) return
           setStorefront(sf)
 
           const skinUuids = [
@@ -104,6 +110,8 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
             allBonusUuids.length > 0 ? getFlexInfoBatch(allBonusUuids) : Promise.resolve([]),
             allBonusUuids.length > 0 ? getTitleInfoBatch(allBonusUuids) : Promise.resolve([]),
           ])
+
+          if (isStale()) return
 
           const newSkinMap: Record<string, SkinWeapon | null> = {}
           const newItemMap: Record<string, ItemInfo | null> = {}
@@ -150,8 +158,11 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
           setSkinMap(newSkinMap)
           setItemMap(newItemMap)
         })
-        .catch((e) => setError(String(e)))
+        .catch((e) => {
+          if (!isStale()) setError(String(e))
+        })
         .finally(() => {
+          if (isStale()) return
           setLoading(false)
           setRefreshing(false)
         })
@@ -162,30 +173,34 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
     fetchShop()
   }, [fetchShop])
 
-  const bundles = storefront?.bundles ?? []
-  const accessories = storefront?.accessories ?? null
-  const nightMarket = storefront?.night_market ?? null
+  const visibleStorefront = error ? null : storefront
+  const bundles = visibleStorefront?.bundles ?? []
+  const accessories = visibleStorefront?.accessories ?? null
+  const nightMarket = visibleStorefront?.night_market ?? null
 
   return (
     <div className="min-h-screen bg-neutral-900 text-white flex flex-col">
       <div className="flex-1 overflow-y-auto shop-scrollbar p-6">
-        {loading ? (
-          <div className="text-sm text-neutral-400 text-center py-8">
-            <img src="/refresh-icon.svg" alt="" className="w-5 h-5 animate-spin inline-block" />
-          </div>
-        ) : error ? (
-          <div className="text-sm text-red-400 text-center py-8">{error}</div>
-        ) : storefront ? (
-          <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-8">
 
-            <section>
-              <SectionHeader
-                label="Daily"
-                countdown={dailyRemaining}
-                onRefresh={() => fetchShop(true)}
-                refreshDisabled={refreshing || loading}
-                refreshing={refreshing}
-              />
+          <section>
+            <SectionHeader
+              label="Daily"
+              countdown={visibleStorefront ? dailyRemaining : null}
+              onRefresh={() => fetchShop(true)}
+              refreshDisabled={refreshing || loading}
+              refreshing={refreshing}
+              onPreviousAccount={() => showAdjacent('previous')}
+              onNextAccount={() => showAdjacent('next')}
+              switchDisabled={refreshing || loading}
+            />
+            {loading ? (
+              <div className="text-sm text-neutral-400 text-center py-8">
+                <img src="/refresh-icon.svg" alt="" className="w-5 h-5 animate-spin inline-block" />
+              </div>
+            ) : error ? (
+              <div className="text-sm text-red-400 text-center py-8">{error}</div>
+            ) : storefront ? (
               <div className="grid grid-cols-4 gap-4">
                 {storefront.daily_offers.map((offer) => {
                   const skin = skinMap[offer.skin_uuid] ?? null
@@ -193,56 +208,56 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
                   return <SkinCard key={offer.skin_uuid} skin={skin} offer={offer} hex={hex} />
                 })}
               </div>
+            ) : null}
+          </section>
+
+          {bundles.length > 0 && (
+            <section>
+              <SectionHeader label="Bundles" />
+              <div className="flex flex-col gap-6">
+                {bundles.map((bundle, i) => (
+                  <BundleGroup key={i} bundle={bundle} itemMap={itemMap} />
+                ))}
+              </div>
             </section>
+          )}
 
-            {bundles.length > 0 && (
-              <section>
-                <SectionHeader label="Bundles" />
-                <div className="flex flex-col gap-6">
-                  {bundles.map((bundle, i) => (
-                    <BundleGroup key={i} bundle={bundle} itemMap={itemMap} />
-                  ))}
-                </div>
-              </section>
-            )}
+          {accessories && accessories.length > 0 && (
+            <section>
+              <SectionHeader label="Accessories" countdown={accessoriesRemaining} />
+              <div className="grid grid-cols-4 gap-4">
+                {accessories.map((offer) => (
+                  <AccessoryItemCard
+                    key={offer.item_uuid}
+                    offer={offer}
+                    info={itemMap[offer.item_uuid] ?? null}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
 
-            {accessories && accessories.length > 0 && (
-              <section>
-                <SectionHeader label="Accessories" countdown={accessoriesRemaining} />
-                <div className="grid grid-cols-4 gap-4">
-                  {accessories.map((offer) => (
-                    <AccessoryItemCard
-                      key={offer.item_uuid}
+          {nightMarket && nightMarket.length > 0 && (
+            <section>
+              <SectionHeader label="Night Market" countdown={nightmarketRemaining} />
+              <div className="grid grid-cols-6 gap-4">
+                {nightMarket.map((offer) => {
+                  const skin = skinMap[offer.skin_uuid] ?? null
+                  const hex = tierHex(skin?.tier_color ?? null)
+                  return (
+                    <NightMarketCard
+                      key={offer.skin_uuid}
+                      skin={skin}
                       offer={offer}
-                      info={itemMap[offer.item_uuid] ?? null}
+                      hex={hex}
                     />
-                  ))}
-                </div>
-              </section>
-            )}
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
-            {nightMarket && nightMarket.length > 0 && (
-              <section>
-                <SectionHeader label="Night Market" countdown={nightmarketRemaining} />
-                <div className="grid grid-cols-6 gap-4">
-                  {nightMarket.map((offer) => {
-                    const skin = skinMap[offer.skin_uuid] ?? null
-                    const hex = tierHex(skin?.tier_color ?? null)
-                    return (
-                      <NightMarketCard
-                        key={offer.skin_uuid}
-                        skin={skin}
-                        offer={offer}
-                        hex={hex}
-                      />
-                    )
-                  })}
-                </div>
-              </section>
-            )}
-
-          </div>
-        ) : null}
+        </div>
       </div>
     </div>
   )

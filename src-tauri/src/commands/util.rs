@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 pub(crate) static DEMO_MODE: AtomicBool = AtomicBool::new(false);
 
@@ -108,6 +108,10 @@ pub async fn open_shop_window(
 
     if let Some(existing) = app.get_webview_window(&label) {
         existing.set_focus().map_err(|e| e.to_string())?;
+        // The window may have been switched to another account
+        existing
+            .emit_to(existing.label(), "shop-show-account", account_id)
+            .map_err(|e| e.to_string())?;
         return Ok(());
     }
 
