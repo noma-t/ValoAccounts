@@ -130,7 +130,6 @@ function App() {
         return (
           <AccountsPage
             refreshToken={accountsRefreshToken}
-            riotClientRunning={riotClientRunning}
             valorantRunning={valorantRunning}
             hasApiKey={hasApiKey}
           />

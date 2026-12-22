@@ -359,8 +359,20 @@ impl ShopClient {
             None => self.get_puuid(&access_token).await?,
         };
 
+        self.fetch_with_tokens(&access_token, &entitlements_token, &puuid, client_version)
+            .await
+    }
+
+    /// Fetch the storefront with tokens that were already issued.
+    pub(super) async fn fetch_with_tokens(
+        &self,
+        access_token: &str,
+        entitlements_token: &str,
+        puuid: &str,
+        client_version: &str,
+    ) -> Result<Storefront, ShopError> {
         let raw = self
-            .get_storefront_raw(&access_token, &entitlements_token, &puuid, client_version)
+            .get_storefront_raw(access_token, entitlements_token, puuid, client_version)
             .await?;
 
         // Collect DataAssetIDs before raw is consumed by parse_storefront

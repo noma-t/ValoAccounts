@@ -228,9 +228,9 @@ mod tests {
     }
 
     #[test]
-    fn test_settings_start_empty() {
+    fn test_initial_settings_use_default_riot_client_paths() {
         let temp_dir = std::env::temp_dir();
-        let db_path = temp_dir.join("test_empty_settings.db");
+        let db_path = temp_dir.join("test_initial_settings.db");
 
         if db_path.exists() {
             std::fs::remove_file(&db_path).unwrap();
@@ -239,16 +239,27 @@ mod tests {
         {
             let conn = initialize_database(Some(db_path.clone())).unwrap();
 
-            let (account_data_path, riot_client_data_path): (Option<String>, Option<String>) = conn
+            let (account_data_path, data_path, service_path): (
+                Option<String>,
+                Option<String>,
+                Option<String>,
+            ) = conn
                 .query_row(
-                    "SELECT account_data_path, riot_client_data_path FROM settings WHERE id = 1",
+                    "SELECT account_data_path, riot_client_data_path, riot_client_service_path FROM settings WHERE id = 1",
                     [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .unwrap();
 
             assert!(account_data_path.is_none());
-            assert!(riot_client_data_path.is_none());
+            assert_eq!(
+                data_path.map(PathBuf::from),
+                Some(get_default_riot_client_data_path().unwrap())
+            );
+            assert_eq!(
+                service_path.map(PathBuf::from),
+                Some(get_default_riot_client_service_path().unwrap())
+            );
         }
 
         std::fs::remove_file(&db_path).unwrap();
