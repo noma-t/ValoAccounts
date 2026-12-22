@@ -143,7 +143,7 @@ export interface Storefront {
   night_market_remaining_secs: number | null
 }
 
-export async function getShop(accountId: number, cookies: RiotCookies, force = false): Promise<Storefront> {
+export async function getShop(accountId: number, cookies: RiotCookies | null, force = false): Promise<Storefront> {
   return invoke('get_shop', { accountId, cookies, force })
 }
 

@@ -25,7 +25,7 @@ export function SectionHeader({ label, countdown, onRefresh, refreshDisabled, re
           onClick={onRefresh}
           disabled={refreshDisabled}
           className="shrink-0 cursor-pointer rounded p-1 text-neutral-400 hover:text-white hover:bg-white/10 active:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          title={refreshDisabled ? 'RiotClient or Valorant is running' : 'Refresh shop'}
+          title="Refresh shop"
         >
           <img
             src="/refresh-icon.svg"

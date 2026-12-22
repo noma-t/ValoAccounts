@@ -1,6 +1,7 @@
 mod cache;
 mod client;
 mod error;
+mod local_client;
 mod region;
 mod storefront;
 mod types;
@@ -49,6 +50,37 @@ pub async fn fetch_storefront(
     Ok((storefront, updated_cookies))
 }
 
+/// Fetch the storefront of the account logged in to the running Riot Client.
+///
+/// Tokens come from the Riot Client local API. `cookies` is only used to
+/// resolve the shard; the persisted session is neither used nor updated.
+pub async fn fetch_storefront_from_riot_client(
+    riot_id: &str,
+    tagline: &str,
+    cookies: Option<RiotCookies>,
+    region_setting: Option<&str>,
+) -> Result<Storefront, ShopError> {
+    let session = local_client::fetch_local_session(riot_id, tagline).await?;
+    let info = fetch_version_info().await?;
+
+    let shard_hints = cookies
+        .map(|c| RiotCookies {
+            clid: c.clid,
+            id_token: c.id_token,
+            ..RiotCookies::default()
+        })
+        .unwrap_or_default();
+
+    ShopClient::new(shard_hints, &info.user_agent, region_setting)?
+        .fetch_with_tokens(
+            &session.access_token,
+            &session.entitlements_token,
+            &session.puuid,
+            &info.client_version,
+        )
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +96,33 @@ mod tests {
         let cookies = crate::commands::cookies::parse_riot_cookies(&doc);
         assert!(cookies.has_session(), "no session found in YAML");
         cookies
+    }
+
+    /// Fetch the storefront through a running, logged-in Riot Client.
+    ///
+    /// Run with:
+    ///   TEST_RIOT_ID=name#tag cargo test test_fetch_storefront_from_riot_client -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore = "requires TEST_RIOT_ID env var, a logged-in Riot Client and network access"]
+    async fn test_fetch_storefront_from_riot_client() {
+        let full_id = std::env::var("TEST_RIOT_ID").expect("TEST_RIOT_ID must be set to name#tag");
+        let (riot_id, tagline) = full_id.split_once('#').expect("TEST_RIOT_ID must be name#tag");
+        let region = std::env::var("TEST_REGION").ok();
+
+        let sf = fetch_storefront_from_riot_client(riot_id, tagline, None, region.as_deref())
+            .await
+            .unwrap_or_else(|e| panic!("Storefront fetch failed: {}", e));
+        println!(
+            "{} daily offers, {} sec remaining",
+            sf.daily_offers.len(),
+            sf.daily_remaining_secs
+        );
+        assert!(!sf.daily_offers.is_empty());
+
+        let mismatch =
+            fetch_storefront_from_riot_client("no such player", "0000", None, region.as_deref())
+                .await;
+        assert!(matches!(mismatch, Err(ShopError::AccountMismatch { .. })));
     }
 
     /// Fetch storefront using all cookies from a RiotGamesPrivateSettings.yaml file.

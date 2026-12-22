@@ -10,8 +10,6 @@ import {
   getFlexInfoBatch,
   getTitleInfoBatch,
   isDemoMode,
-  getRiotClientStatus,
-  getValorantStatus,
   ITEM_TYPE_SKIN,
 } from '../lib/tauri'
 import type {
@@ -47,7 +45,6 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [isProcessRunning, setIsProcessRunning] = useState(false)
 
   const dailyRemaining = useCountdown(storefront?.daily_remaining_secs ?? null)
   const accessoriesRemaining = useCountdown(storefront?.accessories_remaining_secs ?? null)
@@ -80,11 +77,6 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
 
       getAccountCookies(accountId)
         .then(async (cookies) => {
-          if (!cookies) {
-            setError('No session found. Please log in with Riot Client first.')
-            return
-          }
-
           const sf = await getShop(accountId, cookies, force)
           setStorefront(sf)
 
@@ -170,20 +162,6 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
     fetchShop()
   }, [fetchShop])
 
-  useEffect(() => {
-    const checkProcesses = () => {
-      Promise.all([getRiotClientStatus(), getValorantStatus()])
-        .then(([riotRunning, valoRunning]) => {
-          setIsProcessRunning(riotRunning || valoRunning)
-        })
-        .catch(() => setIsProcessRunning(false))
-    }
-
-    checkProcesses()
-    const interval = setInterval(checkProcesses, 3000)
-    return () => clearInterval(interval)
-  }, [])
-
   const bundles = storefront?.bundles ?? []
   const accessories = storefront?.accessories ?? null
   const nightMarket = storefront?.night_market ?? null
@@ -205,7 +183,7 @@ export function ShopWindow({ accountId }: ShopWindowProps) {
                 label="Daily"
                 countdown={dailyRemaining}
                 onRefresh={() => fetchShop(true)}
-                refreshDisabled={refreshing || loading || isProcessRunning}
+                refreshDisabled={refreshing || loading}
                 refreshing={refreshing}
               />
               <div className="grid grid-cols-4 gap-4">
