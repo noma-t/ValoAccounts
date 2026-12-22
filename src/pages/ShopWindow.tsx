@@ -23,6 +23,7 @@ import type {
 } from '../lib/tauri'
 import { useCountdown } from '../hooks/useCountdown'
 import { useShopAccount } from '../hooks/useShopAccount'
+import { useValorantAccountId } from '../hooks/useValorantAccountId'
 import { tierHex } from '../lib/shop-utils'
 import type { ItemInfo } from '../lib/shop-utils'
 import { MOCK_STOREFRONT, MOCK_SKIN_MAP, MOCK_ITEM_MAP } from '../lib/shop-mock-data'
@@ -47,6 +48,7 @@ export function ShopWindow({ accountId: initialAccountId }: ShopWindowProps) {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { accountId, showAdjacent } = useShopAccount(initialAccountId, setError)
+  const isPlaying = useValorantAccountId() === accountId
   // Identifies the latest fetch, so that results of a previous account are dropped
   const fetchIdRef = useRef(0)
 
@@ -188,7 +190,8 @@ export function ShopWindow({ accountId: initialAccountId }: ShopWindowProps) {
               label="Daily"
               countdown={visibleStorefront ? dailyRemaining : null}
               onRefresh={() => fetchShop(true)}
-              refreshDisabled={refreshing || loading}
+              refreshDisabled={refreshing || loading || isPlaying}
+              refreshTitle={isPlaying ? 'Valorant is running with this account' : 'Refresh shop'}
               refreshing={refreshing}
               onPreviousAccount={() => showAdjacent('previous')}
               onNextAccount={() => showAdjacent('next')}

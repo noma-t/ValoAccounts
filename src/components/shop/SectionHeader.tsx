@@ -5,6 +5,7 @@ interface SectionHeaderProps {
   countdown?: number | null
   onRefresh?: () => void
   refreshDisabled?: boolean
+  refreshTitle?: string
   refreshing?: boolean
   onPreviousAccount?: () => void
   onNextAccount?: () => void
@@ -50,6 +51,7 @@ export function SectionHeader({
   countdown,
   onRefresh,
   refreshDisabled,
+  refreshTitle = 'Refresh shop',
   refreshing,
   onPreviousAccount,
   onNextAccount,
@@ -79,7 +81,7 @@ export function SectionHeader({
           onClick={onRefresh}
           disabled={refreshDisabled}
           className={ICON_BUTTON_CLASS}
-          title="Refresh shop"
+          title={refreshTitle}
         >
           <img
             src="/refresh-icon.svg"

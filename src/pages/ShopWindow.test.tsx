@@ -5,10 +5,19 @@ import { ShopWindow } from './ShopWindow'
 import * as tauri from '../lib/tauri'
 import type { SkinWeapon, Storefront } from '../lib/tauri'
 import type { Account } from '../types/account'
+import type { Settings } from '../types/settings'
 
-const { setTitle, listeners } = vi.hoisted(() => ({
+const { setTitle, listeners, appListeners } = vi.hoisted(() => ({
   setTitle: vi.fn(() => Promise.resolve()),
   listeners: new Map<string, (event: { payload: number }) => void>(),
+  appListeners: new Map<string, (event: { payload: boolean }) => void>(),
+}))
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (name: string, handler: (event: { payload: boolean }) => void) => {
+    appListeners.set(name, handler)
+    return Promise.resolve(() => {})
+  },
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -29,6 +38,9 @@ vi.mock('../lib/tauri', async (importActual) => ({
   getAccountCookies: vi.fn(),
   getShop: vi.fn(),
   getSkinInfoBatch: vi.fn(),
+  getSettings: vi.fn(),
+  getRiotClientStatus: vi.fn(),
+  getValorantStatus: vi.fn(),
 }))
 
 function account(id: number, riot_id: string): Account {
@@ -69,13 +81,33 @@ function skin(uuid: string): SkinWeapon {
   }
 }
 
+function settings(active_account_id: number | null): Settings {
+  return {
+    id: 1,
+    active_account_id,
+    riot_client_service_path: null,
+    riot_client_data_path: null,
+    account_data_path: null,
+    henrikdev_api_key: null,
+    region: null,
+    launched: true,
+    created_at: '',
+    updated_at: '',
+  }
+}
+
+const refresh = () => screen.getByRole('button', { name: 'Refresh' })
 const next = () => screen.getByRole('button', { name: 'Next account' })
 const previous = () => screen.getByRole('button', { name: 'Previous account' })
 
-describe('ShopWindow account switching', () => {
+describe('ShopWindow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     listeners.clear()
+    appListeners.clear()
+    vi.mocked(tauri.getSettings).mockResolvedValue(settings(5))
+    vi.mocked(tauri.getRiotClientStatus).mockResolvedValue(false)
+    vi.mocked(tauri.getValorantStatus).mockResolvedValue(false)
     vi.mocked(tauri.isDemoMode).mockResolvedValue(false)
     vi.mocked(tauri.listAccounts).mockResolvedValue([
       account(5, 'First'),
@@ -157,5 +189,46 @@ describe('ShopWindow account switching', () => {
     expect(screen.getByText('skin-5')).toBeInTheDocument()
     expect(screen.queryByText('skin-2')).not.toBeInTheDocument()
     expect(setTitle).toHaveBeenLastCalledWith('First#JP1')
+  })
+
+  it('refreshes the selected account while only Riot Client is running', async () => {
+    vi.mocked(tauri.getRiotClientStatus).mockResolvedValue(true)
+    render(<ShopWindow accountId={5} />)
+    await screen.findByText('skin-5')
+
+    await userEvent.click(refresh())
+
+    await waitFor(() => expect(tauri.getShop).toHaveBeenLastCalledWith(5, null, true))
+  })
+
+  it('disables refreshing only for the selected account while Valorant is running', async () => {
+    vi.mocked(tauri.getRiotClientStatus).mockResolvedValue(true)
+    vi.mocked(tauri.getValorantStatus).mockResolvedValue(true)
+    render(<ShopWindow accountId={5} />)
+    await screen.findByText('skin-5')
+    await waitFor(() => expect(refresh()).toBeDisabled())
+
+    await userEvent.click(next())
+    await screen.findByText('skin-2')
+    await waitFor(() => expect(refresh()).toBeEnabled())
+
+    await userEvent.click(previous())
+    await screen.findByText('skin-5')
+    await waitFor(() => expect(refresh()).toBeDisabled())
+    expect(next()).toBeEnabled()
+  })
+
+  it('follows Valorant starting and exiting, using the account selected at that time', async () => {
+    vi.mocked(tauri.getSettings).mockResolvedValue(settings(2))
+    render(<ShopWindow accountId={5} />)
+    await screen.findByText('skin-5')
+    await waitFor(() => expect(refresh()).toBeEnabled())
+
+    vi.mocked(tauri.getSettings).mockResolvedValue(settings(5))
+    act(() => appListeners.get('valorant-status')?.({ payload: true }))
+    await waitFor(() => expect(refresh()).toBeDisabled())
+
+    act(() => appListeners.get('valorant-status')?.({ payload: false }))
+    await waitFor(() => expect(refresh()).toBeEnabled())
   })
 })
